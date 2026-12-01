@@ -1,0 +1,17 @@
+{
+  "name": "cartograph-gno",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cartograph: Gno.land onyx-1 dependency indexer, security analyzer, CLI, and MCP server",
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "scan": "node packages/cli/dist/index.js scan",
+    "mcp": "node packages/mcp/dist/index.js",
+    "web:dev": "pnpm --filter web dev",
+    "web:build": "pnpm --filter web build"
+  }
+}

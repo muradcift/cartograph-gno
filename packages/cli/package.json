@@ -1,0 +1,21 @@
+{
+  "name": "@cartograph/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cartograph CLI for live Gno.land onyx-1 indexing, inspection, and dependency graphing",
+  "bin": {
+    "cartograph": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@cartograph/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  }
+}
