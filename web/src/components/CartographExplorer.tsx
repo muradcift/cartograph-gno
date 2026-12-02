@@ -14,7 +14,16 @@ const PRESET_SCOPES = [
   { label: "p/moul", prefix: "gno.land/p/moul" },
 ] as const;
 
+type NavSection = "explorer" | "atlas" | "mcp";
+
+const NAV_ITEMS: Array<{ id: NavSection; label: string; href: string }> = [
+  { id: "explorer", label: "Explorer", href: "#explorer" },
+  { id: "atlas", label: "Atlas", href: "#onchain-atlas" },
+  { id: "mcp", label: "MCP & CLI", href: "#mcp-cli" },
+];
+
 export function CartographExplorer() {
+  const [activeNav, setActiveNav] = useState<NavSection>("explorer");
   const [activePrefix, setActivePrefix] = useState("gno.land/r/sys");
   const [prefixInput, setPrefixInput] = useState("gno.land/r/sys");
   const [limit, setLimit] = useState(18);
@@ -65,7 +74,7 @@ export function CartographExplorer() {
   }, []);
 
   const runScan = useCallback(
-    async (rawPrefix: string, nextLimit: number, autoSelectDefault = true) => {
+    async (rawPrefix: string, nextLimit: number, autoSelectDefault = true, fresh = false) => {
       const trimmed = rawPrefix.trim() || "gno.land/r/sys";
       const normalized = trimmed.startsWith("gno.land/")
         ? trimmed
@@ -82,6 +91,7 @@ export function CartographExplorer() {
           prefix: normalized,
           limit: String(nextLimit),
         });
+        if (fresh) params.set("fresh", "1");
         const res = await fetch(`/api/scan?${params.toString()}`);
         const json = (await res.json()) as ScanApiResponse & { error?: string };
         if (reqId !== scanRequestIdRef.current) return;
@@ -156,230 +166,237 @@ export function CartographExplorer() {
     void runInspect(inspectInput);
   }
 
+  function handleInspectFromAtlas(pkgPath: string) {
+    void runInspect(pkgPath);
+    const target = document.getElementById("inspect-panel");
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }
+
+  const dotClass =
+    scanError && !liveStatus
+      ? "status-dot error"
+      : scanLoading && !liveStatus
+        ? "status-dot loading"
+        : "status-dot";
+
   return (
-    <div className="app-shell">
-      {/* Sticky Header */}
+    <>
+      {/* 48px Architectural Header */}
       <header className="site-header">
-        <div className="header-inner">
-          <div className="brand-group">
-            <div className="brand-mark" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="9" stroke="#22d3ee" strokeWidth="1.7" />
-                <circle cx="12" cy="5" r="2" fill="#10b981" />
-                <circle cx="6.5" cy="16.5" r="2" fill="#f59e0b" />
-                <circle cx="17.5" cy="16.5" r="2" fill="#f43f5e" />
-                <path
-                  d="M12 7V12M12 12L7.8 15.2M12 12L16.2 15.2"
-                  stroke="#94a3b8"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-            <div>
-              <h1 className="brand-title">CARTOGRAPH</h1>
-              <p className="brand-sub">Live onyx-1 Dependency &amp; Crossing-Surface Atlas</p>
-            </div>
-          </div>
-
-          <div className="header-right">
-            <nav className="nav-links" aria-label="Quick navigation">
-              <a className="nav-link" href="#explorer">
-                Explorer
-              </a>
-              <a className="nav-link" href="#inspect-panel">
-                Inspect Path
-              </a>
-              <a className="nav-link" href="#onchain-atlas">
-                On-Chain Atlas
-              </a>
-              <a className="nav-link" href="#mcp-cli">
-                MCP / CLI
-              </a>
-            </nav>
-
-            <div
-              className={`chain-pill ${
-                scanError && !liveStatus ? "error" : scanLoading && !liveStatus ? "loading" : ""
-              }`}
-              title="Live TM2 RPC chain status"
+        <div className="header-bar">
+          <div className="header-brand">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 18 18"
+              fill="none"
+              aria-hidden="true"
             >
-              <span className="pulse-dot" />
-              <span className="mono">
-                {liveStatus
-                  ? `${liveStatus.chainId} · #${liveStatus.latestBlockHeight.toLocaleString()}`
-                  : scanError
-                    ? "RPC offline"
-                    : "Connecting onyx-1..."}
-              </span>
-            </div>
+              <line x1="9" y1="3.5" x2="4" y2="13.5" stroke="#52525B" strokeWidth="1.25" />
+              <line x1="9" y1="3.5" x2="14" y2="13.5" stroke="#52525B" strokeWidth="1.25" />
+              <line x1="4" y1="13.5" x2="14" y2="13.5" stroke="#3F3F46" strokeWidth="1.25" />
+              <circle cx="9" cy="3.5" r="2" fill="#FAFAFA" />
+              <circle cx="4" cy="13.5" r="2" fill="#A1A1AA" />
+              <circle cx="14" cy="13.5" r="2" fill="#A1A1AA" />
+            </svg>
+            <h1 className="header-title">CARTOGRAPH</h1>
+            <span className="header-sep">/</span>
+            <span className="header-chain">onyx-1</span>
           </div>
-        </div>
-      </header>
 
-      {/* Control Bar */}
-      <section className="control-card" aria-label="Scan and Inspect Controls">
-        <div className="control-row">
-          <div className="preset-group">
-            <span className="section-micro-label">Live Scopes</span>
-            {PRESET_SCOPES.map((preset) => (
-              <button
-                key={preset.prefix}
-                type="button"
-                className={`preset-btn ${activePrefix === preset.prefix ? "active" : ""}`}
-                onClick={() => handlePresetClick(preset.prefix)}
-                disabled={scanLoading}
+          <nav className="header-nav-desktop" aria-label="Primary navigation">
+            {NAV_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={item.href}
+                className={`header-nav-link ${activeNav === item.id ? "active" : ""}`}
+                onClick={() => setActiveNav(item.id)}
               >
-                {preset.label}
-              </button>
+                {item.label}
+              </a>
             ))}
-          </div>
+          </nav>
 
-          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-            Zero wallet required · Server-proxied <span className="mono">rpc.onyx.testnets.gno.land</span>
-          </span>
-        </div>
-
-        <div className="search-forms">
-          <form className="inline-form" onSubmit={handleScanSubmit}>
-            <input
-              type="text"
-              className="field-input"
-              value={prefixInput}
-              onChange={(e) => setPrefixInput(e.target.value)}
-              placeholder="Prefix to crawl (e.g. gno.land/r/sys)"
-              aria-label="Prefix to scan"
-            />
-            <select
-              className="field-select"
-              value={limit}
-              onChange={(e) => setLimit(Number(e.target.value))}
-              aria-label="Scan package limit"
-            >
-              <option value={8}>8 nodes</option>
-              <option value={12}>12 nodes</option>
-              <option value={18}>18 nodes</option>
-              <option value={30}>30 nodes</option>
-              <option value={45}>45 nodes</option>
-            </select>
-            <button type="submit" className="btn-primary" disabled={scanLoading}>
-              {scanLoading ? "Scanning..." : "Scan Scope"}
-            </button>
-          </form>
-
-          <form className="inline-form" onSubmit={handleInspectSubmit}>
-            <input
-              type="text"
-              className="field-input"
-              value={inspectInput}
-              onChange={(e) => setInspectInput(e.target.value)}
-              placeholder="Inspect any path (e.g. gno.land/r/sys/users)"
-              aria-label="Inspect any path"
-            />
-            <button type="submit" className="btn-secondary" disabled={inspectLoading}>
-              {inspectLoading ? "Loading..." : "Inspect Path"}
-            </button>
-          </form>
-        </div>
-      </section>
-
-      {scanError && (
-        <div className="alert-banner" role="alert">
-          <span>{scanError}</span>
           <button
             type="button"
-            className="btn-secondary"
-            onClick={() => void runScan(activePrefix, limit, false)}
+            className="block-readout"
+            onClick={() => void runScan(activePrefix, limit, false, true)}
+            title="rpc.onyx.testnets.gno.land — Click to re-scan"
+            disabled={scanLoading}
           >
-            Retry
+            <span className={dotClass} aria-hidden="true" />
+            <span>
+              {liveStatus
+                ? `#${liveStatus.latestBlockHeight.toLocaleString()}`
+                : scanError
+                  ? "offline"
+                  : "connecting"}
+            </span>
           </button>
         </div>
-      )}
 
-      {/* KPI Strip */}
-      <section className="kpi-strip" aria-label="Live Chain and Graph Metrics">
-        <div className="kpi-card">
-          <span className="kpi-label">onyx-1 Block Height</span>
-          <span className="kpi-value">
-            {liveStatus ? `#${liveStatus.latestBlockHeight.toLocaleString()}` : "—"}
-          </span>
-          <span className="kpi-sub">
-            {liveStatus ? `${liveStatus.chainId} · live RPC` : "Waiting for status"}
-          </span>
-        </div>
+        {/* Mobile 36px nav strip */}
+        <nav className="header-nav-mobile" aria-label="Mobile navigation">
+          {NAV_ITEMS.map((item) => (
+            <a
+              key={item.id}
+              href={item.href}
+              className={`header-nav-link ${activeNav === item.id ? "active" : ""}`}
+              onClick={() => setActiveNav(item.id)}
+            >
+              {item.label}
+            </a>
+          ))}
+        </nav>
+      </header>
 
-        <div className="kpi-card">
-          <span className="kpi-label">Indexed Nodes</span>
-          <span className="kpi-value">{scanData ? scanData.scannedCount : "—"}</span>
-          <span className="kpi-sub">
-            {scanData
-              ? `${scanData.totalMatchingPaths} matched · ${scanData.externalTargets.length} external`
-              : "Crawling vm/qpaths"}
-          </span>
-        </div>
+      <div className="app-shell">
+        {/* Unified Command & Telemetry Strip */}
+        <section className="command-telemetry" aria-label="Scope Controls and Telemetry">
+          <div className="command-bar">
+            <div className="scope-group" role="group" aria-label="Preset scopes">
+              {PRESET_SCOPES.map((preset) => (
+                <button
+                  key={preset.prefix}
+                  type="button"
+                  className={`scope-btn ${activePrefix === preset.prefix ? "active" : ""}`}
+                  onClick={() => handlePresetClick(preset.prefix)}
+                  disabled={scanLoading}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
 
-        <div className="kpi-card">
-          <span className="kpi-label">Dependency Edges</span>
-          <span className="kpi-value">{scanData ? scanData.edges.length : "—"}</span>
-          <span className="kpi-sub">
-            {scanData ? `${scanData.cycles.length} cycle(s) detected` : "Directed import DAG"}
-          </span>
-        </div>
+            <div className="command-forms">
+              <form className="inline-form scan-form" onSubmit={handleScanSubmit}>
+                <input
+                  type="text"
+                  className="field-input"
+                  value={prefixInput}
+                  onChange={(e) => setPrefixInput(e.target.value)}
+                  placeholder="gno.land/r/sys"
+                  aria-label="Prefix to scan"
+                />
+                <select
+                  className="field-select"
+                  value={limit}
+                  onChange={(e) => setLimit(Number(e.target.value))}
+                  aria-label="Scan package limit"
+                >
+                  <option value={10}>10</option>
+                  <option value={18}>18</option>
+                  <option value={30}>30</option>
+                </select>
+                <button type="submit" className="btn-primary" disabled={scanLoading}>
+                  {scanLoading ? "Scanning" : "Scan"}
+                </button>
+              </form>
 
-        <div className="kpi-card">
-          <span className="kpi-label">Critical / Stateful</span>
-          <span className="kpi-value">
-            {scanData ? `${kpis.treasuryCount} / ${kpis.statefulCount}` : "—"}
-          </span>
-          <span className="kpi-sub">TREASURY_CRITICAL / STATEFUL</span>
-        </div>
+              <form className="inline-form inspect-form" onSubmit={handleInspectSubmit}>
+                <input
+                  type="text"
+                  className="field-input"
+                  value={inspectInput}
+                  onChange={(e) => setInspectInput(e.target.value)}
+                  placeholder="gno.land/r/sys/users"
+                  aria-label="Inspect package path"
+                />
+                <button type="submit" className="btn-secondary" disabled={inspectLoading}>
+                  {inspectLoading ? "Loading" : "Inspect"}
+                </button>
+              </form>
+            </div>
+          </div>
 
-        <div className="kpi-card">
-          <span className="kpi-label">Top Dependency Hub</span>
-          {kpis.topHub ? (
-            <>
-              <button
-                type="button"
-                className="kpi-value-link"
-                onClick={() => void runInspect(kpis.topHub!.pkgPath)}
-                title={kpis.topHub.pkgPath}
-              >
-                {kpis.topHub.pkgPath.replace(/^gno\.land\//, "")}
-              </button>
-              <span className="kpi-sub">
-                Blast radius: {kpis.topHub.blastRadiusCount} · in-deg {kpis.topHub.inDegree}
+          <div className="telemetry-strip" aria-label="Scan Telemetry">
+            <div className="telemetry-cell">
+              <span className="telemetry-label">SCANNED</span>
+              <span className="telemetry-value">{scanData ? scanData.scannedCount : "—"}</span>
+              <span className="telemetry-meta">
+                {scanData ? `(+${scanData.externalTargets.length} ext)` : ""}
               </span>
-            </>
-          ) : (
-            <>
-              <span className="kpi-value">—</span>
-              <span className="kpi-sub">No hub ranked yet</span>
-            </>
-          )}
-        </div>
-      </section>
+            </div>
 
-      {/* Main Split Workspace */}
-      <main className="workspace-grid">
-        <DependencyGraph
-          scanData={scanData}
-          loading={scanLoading}
-          selectedPath={selectedPath}
-          onSelectPath={(pkgPath) => void runInspect(pkgPath)}
-        />
+            <div className="telemetry-cell">
+              <span className="telemetry-label">EDGES</span>
+              <span className="telemetry-value">{scanData ? scanData.edges.length : "—"}</span>
+              <span className="telemetry-meta">
+                {scanData
+                  ? `(${scanData.cycles.length} ${scanData.cycles.length === 1 ? "cycle" : "cycles"})`
+                  : ""}
+              </span>
+            </div>
 
-        <InspectorPanel
-          selectedPath={selectedPath}
-          inspectData={inspectData}
-          loading={inspectLoading}
-          error={inspectError}
-          scanData={scanData}
-          onInspectPath={(pkgPath) => void runInspect(pkgPath)}
-        />
-      </main>
+            <div className="telemetry-cell">
+              <span className="telemetry-label">SURFACE</span>
+              <span className="telemetry-meta" style={{ color: "var(--text)" }}>
+                {scanData
+                  ? `${kpis.treasuryCount} critical · ${kpis.statefulCount} stateful`
+                  : "—"}
+              </span>
+            </div>
 
-      {/* On-Chain Atlas & MCP/CLI Integration */}
-      <OnChainAndMcpSection onInspectPath={(pkgPath) => void runInspect(pkgPath)} />
-    </div>
+            <div className="telemetry-cell">
+              <span className="telemetry-label">TOP HUB</span>
+              {kpis.topHub ? (
+                <>
+                  <button
+                    type="button"
+                    className="telemetry-link"
+                    onClick={() => void runInspect(kpis.topHub!.pkgPath)}
+                    title={kpis.topHub.pkgPath}
+                  >
+                    {kpis.topHub.pkgPath.replace(/^gno\.land\//, "")}
+                  </button>
+                  <span className="telemetry-meta">
+                    blast {kpis.topHub.blastRadiusCount} · in {kpis.topHub.inDegree}
+                  </span>
+                </>
+              ) : (
+                <span className="telemetry-meta">—</span>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {scanError && (
+          <div className="alert-banner" role="alert">
+            <span>{scanError}</span>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void runScan(activePrefix, limit, false)}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Equal-Height Split-Pane Workbench */}
+        <main className="workbench">
+          <DependencyGraph
+            scanData={scanData}
+            loading={scanLoading}
+            selectedPath={selectedPath}
+            onSelectPath={(pkgPath) => void runInspect(pkgPath)}
+          />
+
+          <InspectorPanel
+            selectedPath={selectedPath}
+            inspectData={inspectData}
+            loading={inspectLoading}
+            error={inspectError}
+            scanData={scanData}
+            onInspectPath={(pkgPath) => void runInspect(pkgPath)}
+          />
+        </main>
+
+        {/* Lower Full-Width Architectural Sections */}
+        <OnChainAndMcpSection onInspectPath={handleInspectFromAtlas} />
+      </div>
+    </>
   );
 }

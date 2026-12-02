@@ -13,6 +13,7 @@ interface PositionedNode {
   riskScore: number;
   crossingCount: number;
   inDegree: number;
+  outDegree: number;
   blastRadiusCount: number;
   isExternal: boolean;
   layer: number;
@@ -33,6 +34,13 @@ function shortenGnoPath(pkgPath: string): string {
   return pkgPath.replace(/^gno\.land\//, "");
 }
 
+function formatSvgPathLabel(shortPath: string, maxLen = 25): string {
+  if (shortPath.length <= maxLen) return shortPath;
+  const keepTail = Math.min(14, Math.floor(maxLen * 0.56));
+  const keepHead = maxLen - keepTail - 1;
+  return `${shortPath.slice(0, keepHead)}…${shortPath.slice(-keepTail)}`;
+}
+
 export function DependencyGraph({
   scanData,
   loading,
@@ -41,6 +49,7 @@ export function DependencyGraph({
 }: DependencyGraphProps) {
   const [viewMode, setViewMode] = useState<ViewMode>("graph");
   const [showExternal, setShowExternal] = useState(true);
+  const [fitMode, setFitMode] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [copiedMermaid, setCopiedMermaid] = useState(false);
   const [matrixFilter, setMatrixFilter] = useState("");
@@ -65,13 +74,12 @@ export function DependencyGraph({
       (e) => keySet.has(e.from) && keySet.has(e.to)
     );
 
-    // Compute deterministic longest-path layer from importers (left) -> imported deps (right)
+    // Deterministic longest-path layering: importers (left) -> imported deps (right)
     const layerMap = new Map<string, number>();
     for (const k of allKeys) {
       layerMap.set(k, 0);
     }
 
-    // Relax edges up to N times (capped for cycles)
     const maxPasses = Math.min(allKeys.length, 10);
     for (let pass = 0; pass < maxPasses; pass++) {
       let changed = false;
@@ -87,7 +95,6 @@ export function DependencyGraph({
       if (!changed) break;
     }
 
-    // Ensure external dependencies always sit in at least layer 1 if they have incoming edges
     let maxScannedLayer = 0;
     for (const k of scannedKeys) {
       maxScannedLayer = Math.max(maxScannedLayer, layerMap.get(k) ?? 0);
@@ -97,7 +104,6 @@ export function DependencyGraph({
       layerMap.set(ext, Math.max(current, Math.min(maxScannedLayer + 1, 8)));
     }
 
-    // Group by layer and sort deterministically (higher degree/risk first, then path)
     const layers = new Map<number, string[]>();
     for (const k of allKeys) {
       const l = layerMap.get(k) ?? 0;
@@ -108,47 +114,42 @@ export function DependencyGraph({
 
     const sortedLayerNums = [...layers.keys()].sort((a, b) => a - b);
     const nodeWidth = 204;
-    const nodeHeight = 56;
-    const colGap = 86;
-    const rowGap = 20;
-    const padX = 28;
-    const padY = 28;
+    const nodeHeight = 44;
+    const colGap = 68;
+    const subColGap = 24;
+    const rowGap = 10;
+    const padX = 24;
+    const padY = 24;
 
-    let maxRows = 1;
-    for (const l of sortedLayerNums) {
-      const list = layers.get(l)!;
+    const positioned: PositionedNode[] = [];
+    const nodeByPath = new Map<string, PositionedNode>();
+
+    let cursorX = padX;
+    let maxRight = padX + nodeWidth;
+    let maxBottom = padY + nodeHeight;
+
+    sortedLayerNums.forEach((layerNum, layerIdx) => {
+      const list = layers.get(layerNum) ?? [];
       list.sort((a, b) => {
         const degA = (scanData.reverseIndex[a] ?? []).length;
         const degB = (scanData.reverseIndex[b] ?? []).length;
         return degB - degA || a.localeCompare(b);
       });
-      maxRows = Math.max(maxRows, list.length);
-    }
 
-    const totalHeight = Math.max(
-      420,
-      padY * 2 + maxRows * nodeHeight + Math.max(0, maxRows - 1) * rowGap
-    );
-    const totalWidth = Math.max(
-      760,
-      padX * 2 +
-        sortedLayerNums.length * nodeWidth +
-        Math.max(0, sortedLayerNums.length - 1) * colGap
-    );
+      // Split any tall column (> 8 nodes, especially External) into tidy sub-columns
+      const subCols = list.length > 8 ? Math.max(2, Math.ceil(list.length / 9)) : 1;
+      const rowsPerSubCol = Math.ceil(list.length / subCols);
 
-    const positioned: PositionedNode[] = [];
-    const nodeByPath = new Map<string, PositionedNode>();
+      list.forEach((pkgPath, itemIdx) => {
+        const subCol = Math.floor(itemIdx / rowsPerSubCol);
+        const rowIdx = itemIdx % rowsPerSubCol;
+        const x = cursorX + subCol * (nodeWidth + subColGap);
+        // Top-align every column at y = 24
+        const y = padY + rowIdx * (nodeHeight + rowGap);
 
-    sortedLayerNums.forEach((layerNum, colIdx) => {
-      const list = layers.get(layerNum)!;
-      const colHeight = list.length * nodeHeight + Math.max(0, list.length - 1) * rowGap;
-      const startY = Math.max(padY, Math.round((totalHeight - colHeight) / 2));
-      const x = padX + colIdx * (nodeWidth + colGap);
-
-      list.forEach((pkgPath, rowIdx) => {
-        const y = startY + rowIdx * (nodeHeight + rowGap);
         const coreNode = scanData.nodes[pkgPath];
         const inDegree = (scanData.reverseIndex[pkgPath] ?? []).length;
+        const outDegree = (scanData.adjacency[pkgPath] ?? []).length;
         const blastRadiusCount =
           scanData.blastRadii[pkgPath]?.count ?? coreNode?.blastRadiusCount ?? 0;
 
@@ -159,9 +160,10 @@ export function DependencyGraph({
           riskScore: coreNode?.riskScore ?? 0,
           crossingCount: coreNode?.crossingFuncCount ?? 0,
           inDegree,
+          outDegree,
           blastRadiusCount,
           isExternal: !coreNode,
-          layer: colIdx,
+          layer: layerIdx,
           x,
           y,
           width: nodeWidth,
@@ -169,15 +171,21 @@ export function DependencyGraph({
         };
         positioned.push(item);
         nodeByPath.set(pkgPath, item);
+
+        maxRight = Math.max(maxRight, x + nodeWidth);
+        maxBottom = Math.max(maxBottom, y + nodeHeight);
       });
+
+      const layerWidth = subCols * nodeWidth + (subCols - 1) * subColGap;
+      cursorX += layerWidth + colGap;
     });
 
     return {
       nodes: positioned,
       nodeByPath,
       edges: visibleEdges,
-      svgWidth: totalWidth,
-      svgHeight: totalHeight,
+      svgWidth: Math.max(480, maxRight + padX),
+      svgHeight: Math.max(300, maxBottom + padY),
     };
   }, [scanData, showExternal]);
 
@@ -236,7 +244,12 @@ export function DependencyGraph({
     }
 
     return rows
-      .filter((r) => !needle || r.pkgPath.toLowerCase().includes(needle) || r.riskBadge.toLowerCase().includes(needle))
+      .filter(
+        (r) =>
+          !needle ||
+          r.pkgPath.toLowerCase().includes(needle) ||
+          r.riskBadge.toLowerCase().includes(needle)
+      )
       .sort(
         (a, b) =>
           b.riskScore - a.riskScore ||
@@ -270,129 +283,125 @@ export function DependencyGraph({
     URL.revokeObjectURL(url);
   }
 
-  return (
-    <section className="panel-card" id="explorer" aria-label="Dependency Graph Explorer">
-      <div className="panel-header">
-        <div className="panel-title-wrap">
-          <h2 className="panel-title">Dependency Topology &amp; Blast Radius</h2>
-          <p className="panel-subtitle">
-            {scanData
-              ? `${scanData.scannedCount} scanned (${scanData.totalMatchingPaths} matched under ${scanData.prefix}) · ${scanData.edges.length} directed edges · ${scanData.cycles.length} cycle(s)`
-              : "Loading live onyx-1 dependency topology..."}
-          </p>
-        </div>
+  function handleZoomOut() {
+    setFitMode(false);
+    setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))));
+  }
 
-        <div className="tab-group" role="tablist" aria-label="Explorer view modes">
+  function handleZoomIn() {
+    setFitMode(false);
+    setZoom((z) => (fitMode ? 1.15 : Math.min(1.8, Number((z + 0.15).toFixed(2)))));
+  }
+
+  function handleFitReset() {
+    setFitMode(true);
+    setZoom(1);
+  }
+
+  return (
+    <section
+      className="workbench-pane explorer-pane"
+      id="explorer"
+      aria-label="Dependency Graph Explorer"
+    >
+      {/* 40px Toolbar */}
+      <div className="pane-toolbar">
+        <div className="seg-tabs" role="tablist" aria-label="Explorer view modes">
           <button
             type="button"
             role="tab"
             aria-selected={viewMode === "graph"}
-            className={`tab-btn ${viewMode === "graph" ? "active" : ""}`}
+            className={`seg-tab ${viewMode === "graph" ? "active" : ""}`}
             onClick={() => setViewMode("graph")}
           >
-            Graph View
+            Graph
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={viewMode === "matrix"}
-            className={`tab-btn ${viewMode === "matrix" ? "active" : ""}`}
+            className={`seg-tab ${viewMode === "matrix" ? "active" : ""}`}
             onClick={() => setViewMode("matrix")}
           >
-            Matrix Table
+            Matrix
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={viewMode === "mermaid"}
-            className={`tab-btn ${viewMode === "mermaid" ? "active" : ""}`}
+            className={`seg-tab ${viewMode === "mermaid" ? "active" : ""}`}
             onClick={() => setViewMode("mermaid")}
           >
-            Mermaid Export
+            Mermaid
           </button>
         </div>
-      </div>
 
-      <div className="graph-toolbar">
-        <div className="legend-row">
-          {(["TREASURY_CRITICAL", "STATEFUL", "READ_ONLY", "PURE", "EXTERNAL"] as DisplayRiskBadge[]).map(
-            (badge) => (
-              <span key={badge} className="legend-item">
-                <span
-                  className="legend-dot"
-                  style={{ backgroundColor: RISK_COLORS[badge].dot }}
-                />
-                <span>{badge}</span>
-              </span>
-            )
-          )}
-        </div>
-
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <label
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              fontSize: 11.5,
-              color: "var(--text-secondary)",
-              cursor: "pointer",
-              marginRight: 4,
-            }}
-          >
+        <div className="toolbar-actions">
+          <label className="ext-toggle">
             <input
               type="checkbox"
               checked={showExternal}
               onChange={(e) => setShowExternal(e.target.checked)}
             />
-            External imports
+            <span>External</span>
           </label>
 
           {viewMode === "graph" && (
-            <>
+            <div className="zoom-group" role="group" aria-label="Graph zoom controls">
               <button
                 type="button"
-                className="btn-secondary"
-                onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+                className="zoom-btn"
+                onClick={handleZoomOut}
                 title="Zoom out"
               >
                 −
               </button>
               <button
                 type="button"
-                className="btn-secondary"
-                onClick={() => setZoom(1)}
-                title="Reset zoom"
+                className={`zoom-btn ${fitMode ? "active" : ""}`}
+                onClick={handleFitReset}
+                title="Fit graph to canvas"
               >
-                {Math.round(zoom * 100)}%
+                Fit
               </button>
               <button
                 type="button"
-                className="btn-secondary"
-                onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
+                className="zoom-btn"
+                onClick={handleZoomIn}
                 title="Zoom in"
               >
                 +
               </button>
-            </>
+            </div>
           )}
 
           <button
             type="button"
-            className="btn-secondary"
+            className="btn-ghost"
+            onClick={() => void handleCopyMermaid()}
+            disabled={!scanData}
+            title="Copy Mermaid DAG"
+          >
+            {copiedMermaid ? "Copied" : "Copy Mermaid"}
+          </button>
+
+          <button
+            type="button"
+            className="btn-ghost"
             onClick={handleDownloadSnapshot}
             disabled={!scanData}
+            title="Download Snapshot JSON"
           >
-            Snapshot JSON
+            JSON
           </button>
         </div>
       </div>
 
       {loading && !scanData ? (
-        <div className="empty-state">
-          Crawling live <span className="mono">rpc.onyx.testnets.gno.land</span> via{" "}
-          <span className="mono">vm/qpaths</span>, <span className="mono">vm/qfile</span>, and{" "}
-          <span className="mono">vm/qfuncs</span>...
+        <div className="svg-viewport">
+          <div className="empty-state">
+            Crawling <span className="mono">rpc.onyx.testnets.gno.land</span>...
+          </div>
         </div>
       ) : null}
 
@@ -405,9 +414,10 @@ export function DependencyGraph({
           ) : (
             <svg
               className="graph-svg"
-              width={Math.round(layout.svgWidth * zoom)}
-              height={Math.round(layout.svgHeight * zoom)}
+              width={fitMode ? "100%" : Math.round(layout.svgWidth * zoom)}
+              height={fitMode ? "100%" : Math.round(layout.svgHeight * zoom)}
               viewBox={`0 0 ${layout.svgWidth} ${layout.svgHeight}`}
+              preserveAspectRatio="xMidYMin meet"
               role="img"
               aria-label="Interactive dependency graph"
             >
@@ -417,33 +427,33 @@ export function DependencyGraph({
                   viewBox="0 0 10 10"
                   refX="8"
                   refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
+                  markerWidth="5"
+                  markerHeight="5"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#475569" />
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#3F3F46" />
                 </marker>
                 <marker
                   id="arrow-outgoing"
                   viewBox="0 0 10 10"
                   refX="8"
                   refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
+                  markerWidth="6"
+                  markerHeight="6"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#22d3ee" />
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#D4D4D8" />
                 </marker>
                 <marker
                   id="arrow-incoming"
                   viewBox="0 0 10 10"
                   refX="8"
                   refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
+                  markerWidth="6"
+                  markerHeight="6"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#f43f5e" />
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#3B82F6" />
                 </marker>
               </defs>
 
@@ -460,21 +470,25 @@ export function DependencyGraph({
                     (edge.to === selectedPath || highlightSets.transitiveBlast.has(edge.to)));
 
                 const hasSelection = Boolean(selectedPath && layout.nodeByPath.has(selectedPath));
-                const stroke = isOutgoingFromSelected
-                  ? "#22d3ee"
-                  : isIncomingToSelected
-                    ? "#f43f5e"
-                    : "#334155";
+                const stroke = isIncomingToSelected
+                  ? "#3B82F6"
+                  : isOutgoingFromSelected
+                    ? "#D4D4D8"
+                    : "#27272A";
                 const opacity = hasSelection
-                  ? isOutgoingFromSelected || isIncomingToSelected
-                    ? 0.95
-                    : 0.16
-                  : 0.55;
-                const strokeWidth = isOutgoingFromSelected || isIncomingToSelected ? 2.1 : 1.25;
-                const markerEnd = isOutgoingFromSelected
-                  ? "url(#arrow-outgoing)"
-                  : isIncomingToSelected
-                    ? "url(#arrow-incoming)"
+                  ? isIncomingToSelected || isOutgoingFromSelected
+                    ? 0.96
+                    : 0.22
+                  : 0.9;
+                const strokeWidth = isIncomingToSelected
+                  ? 1.6
+                  : isOutgoingFromSelected
+                    ? 1.4
+                    : 1;
+                const markerEnd = isIncomingToSelected
+                  ? "url(#arrow-incoming)"
+                  : isOutgoingFromSelected
+                    ? "url(#arrow-outgoing)"
                     : "url(#arrow-default)";
 
                 const x1 = src.x + src.width;
@@ -484,11 +498,10 @@ export function DependencyGraph({
 
                 let d: string;
                 if (x2 >= x1 + 12) {
-                  const dx = Math.max(36, (x2 - x1) * 0.5);
+                  const dx = Math.max(28, (x2 - x1) * 0.48);
                   d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
                 } else {
-                  // Back-edge or same-column edge curves cleanly above/below
-                  const curveOffset = src.y <= dst.y ? -42 : 42;
+                  const curveOffset = src.y <= dst.y ? -36 : 36;
                   const midX = (src.x + dst.x + src.width) / 2;
                   const midY = (y1 + y2) / 2 + curveOffset;
                   d = `M ${src.x + src.width / 2} ${src.y} Q ${midX} ${midY}, ${dst.x + dst.width / 2} ${dst.y}`;
@@ -517,59 +530,64 @@ export function DependencyGraph({
                 const dimmed =
                   hasSelection && !isSelected && !isImportTarget && !isDependent;
 
-                const labelText =
-                  node.shortLabel.length > 25
-                    ? `…${node.shortLabel.slice(-24)}`
-                    : node.shortLabel;
+                const labelText = formatSvgPathLabel(node.shortLabel, 25);
+                const metaText = `${palette.shortLabel} · ${node.inDegree} in · ${node.outDegree} out`;
 
                 return (
                   <g
                     key={node.pkgPath}
                     className="graph-node-group"
                     transform={`translate(${node.x}, ${node.y})`}
-                    opacity={dimmed ? 0.35 : 1}
+                    opacity={dimmed ? 0.42 : 1}
                     onClick={() => onSelectPath(node.pkgPath)}
                   >
-                    <title>{`${node.pkgPath}\nRisk: ${node.riskBadge} (score ${node.riskScore})\nIn-degree: ${node.inDegree} · Blast radius: ${node.blastRadiusCount}`}</title>
+                    <title>{`${node.pkgPath}\nRisk: ${node.riskBadge} (score ${node.riskScore})\nIn: ${node.inDegree} · Out: ${node.outDegree} · Blast: ${node.blastRadiusCount}`}</title>
                     <rect
                       className="node-box"
                       width={node.width}
                       height={node.height}
-                      rx={8}
-                      fill={palette.fill}
+                      rx={4}
+                      fill={isSelected ? "#18181B" : "#111113"}
                       stroke={
                         isSelected
-                          ? "#f8fafc"
-                          : isImportTarget
-                            ? "#22d3ee"
-                            : isDependent
-                              ? "#f43f5e"
-                              : palette.stroke
+                          ? "#3B82F6"
+                          : isImportTarget || isDependent
+                            ? "#52525B"
+                            : "#27272A"
                       }
-                      strokeWidth={isSelected ? 2.4 : isImportTarget || isDependent ? 1.8 : 1.2}
-                      strokeDasharray={node.isExternal ? "4 3" : undefined}
+                      strokeWidth={isSelected ? 1.6 : 1}
+                      strokeDasharray={node.isExternal ? "3 3" : undefined}
                     />
-                    <circle cx={14} cy={18} r={4.5} fill={palette.dot} />
+                    {palette.hollow ? (
+                      <circle
+                        cx={13}
+                        cy={14.5}
+                        r={2.5}
+                        fill="none"
+                        stroke={palette.dot}
+                        strokeWidth={1.3}
+                      />
+                    ) : (
+                      <circle cx={13} cy={14.5} r={2.5} fill={palette.dot} />
+                    )}
                     <text
-                      x={25}
-                      y={21}
-                      fill="#f8fafc"
-                      fontSize={11.5}
-                      fontWeight={700}
+                      x={22}
+                      y={18}
+                      fill="#FAFAFA"
+                      fontSize={11}
+                      fontWeight={500}
                       fontFamily="var(--font-mono)"
                     >
                       {labelText}
                     </text>
                     <text
-                      x={14}
-                      y={42}
-                      fill={palette.text}
-                      fontSize={10}
+                      x={12}
+                      y={34}
+                      fill={node.isExternal ? "#71717A" : "#A1A1AA"}
+                      fontSize={9.5}
                       fontFamily="var(--font-mono)"
                     >
-                      {node.isExternal
-                        ? `EXT · in:${node.inDegree} · blast:${node.blastRadiusCount}`
-                        : `${node.riskBadge.slice(0, 8)} · x:${node.crossingCount} · blast:${node.blastRadiusCount}`}
+                      {metaText}
                     </text>
                   </g>
                 );
@@ -580,17 +598,20 @@ export function DependencyGraph({
       )}
 
       {scanData && viewMode === "matrix" && (
-        <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-          <input
-            type="search"
-            className="field-input"
-            placeholder="Filter scanned nodes by path or risk badge..."
-            value={matrixFilter}
-            onChange={(e) => setMatrixFilter(e.target.value)}
-            aria-label="Filter matrix rows"
-          />
+        <div className="matrix-wrap">
+          <div className="matrix-filter-bar">
+            <input
+              type="search"
+              className="field-input"
+              style={{ width: "100%" }}
+              placeholder="Filter packages or risk level..."
+              value={matrixFilter}
+              onChange={(e) => setMatrixFilter(e.target.value)}
+              aria-label="Filter matrix rows"
+            />
+          </div>
           <div className="table-scroll">
-            <table className="data-table">
+            <table className="data-table matrix-table">
               <thead>
                 <tr>
                   <th>Package / Realm</th>
@@ -603,43 +624,54 @@ export function DependencyGraph({
                 </tr>
               </thead>
               <tbody>
-                {matrixRows.map((row) => (
-                  <tr
-                    key={row.pkgPath}
-                    className={row.pkgPath === selectedPath ? "selected-row" : undefined}
-                  >
-                    <td>
-                      <button
-                        type="button"
-                        className="path-link-btn"
-                        onClick={() => onSelectPath(row.pkgPath)}
-                      >
-                        {row.pkgPath}
-                      </button>
-                    </td>
-                    <td>
-                      <RiskBadge badge={row.riskBadge} />
-                    </td>
-                    <td className="mono">{row.isExternal ? "—" : row.riskScore}</td>
-                    <td className="mono">
-                      {row.isExternal ? "—" : `${row.crossingFuncCount}/${row.exportedFuncCount}`}
-                    </td>
-                    <td className="mono" style={{ fontSize: 11 }}>
-                      {row.isExternal
-                        ? "external"
-                        : [
-                            row.usesBanker ? "banker" : "",
-                            row.usesOriginSend ? "OriginSend" : "",
-                          ]
-                            .filter(Boolean)
-                            .join(", ") || "none"}
-                    </td>
-                    <td className="mono">{row.inDegree}</td>
-                    <td className="mono" style={{ fontWeight: 700 }}>
-                      {row.blastRadiusCount}
-                    </td>
-                  </tr>
-                ))}
+                {matrixRows.map((row) => {
+                  const hasGnoPrefix = row.pkgPath.startsWith("gno.land/");
+                  const shortName = hasGnoPrefix
+                    ? row.pkgPath.slice("gno.land/".length)
+                    : row.pkgPath;
+                  return (
+                    <tr
+                      key={row.pkgPath}
+                      className={row.pkgPath === selectedPath ? "selected-row" : undefined}
+                    >
+                      <td>
+                        <button
+                          type="button"
+                          className="path-link-btn"
+                          onClick={() => onSelectPath(row.pkgPath)}
+                        >
+                          {hasGnoPrefix && (
+                            <span className="path-prefix-muted">gno.land/</span>
+                          )}
+                          <span>{shortName}</span>
+                        </button>
+                      </td>
+                      <td>
+                        <RiskBadge badge={row.riskBadge} short />
+                      </td>
+                      <td className="mono">{row.isExternal ? "—" : row.riskScore}</td>
+                      <td className="mono">
+                        {row.isExternal
+                          ? "—"
+                          : `${row.crossingFuncCount}/${row.exportedFuncCount}`}
+                      </td>
+                      <td className="mono" style={{ color: "var(--text-secondary)" }}>
+                        {row.isExternal
+                          ? "external"
+                          : [
+                              row.usesBanker ? "banker" : "",
+                              row.usesOriginSend ? "OriginSend" : "",
+                            ]
+                              .filter(Boolean)
+                              .join(", ") || "—"}
+                      </td>
+                      <td className="mono">{row.inDegree}</td>
+                      <td className="mono" style={{ fontWeight: 600 }}>
+                        {row.blastRadiusCount}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -647,21 +679,57 @@ export function DependencyGraph({
       )}
 
       {scanData && viewMode === "mermaid" && (
-        <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="copy-row">
-            <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              Generated deterministically by <span className="mono">@cartograph/core</span>{" "}
-              <span className="mono">toMermaidGraph()</span>
-            </span>
-            <button type="button" className="btn-secondary" onClick={handleCopyMermaid}>
-              {copiedMermaid ? "Copied Mermaid!" : "Copy Mermaid"}
-            </button>
+        <div className="mermaid-wrap">
+          <div className="code-well" style={{ flex: "1 1 auto" }}>
+            <div className="code-well-header">
+              <span>Mermaid DAG · {scanData.prefix}</span>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => void handleCopyMermaid()}
+              >
+                {copiedMermaid ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <pre className="code-well-body" style={{ flex: "1 1 auto" }}>
+              {scanData.mermaid}
+            </pre>
           </div>
-          <pre className="code-box" style={{ maxHeight: 480 }}>
-            {scanData.mermaid}
-          </pre>
         </div>
       )}
+
+      {/* Compact Footer Legend */}
+      <div className="graph-footer">
+        <div className="legend-row">
+          {(
+            [
+              "TREASURY_CRITICAL",
+              "STATEFUL",
+              "READ_ONLY",
+              "PURE",
+              "EXTERNAL",
+            ] as DisplayRiskBadge[]
+          ).map((badge) => {
+            const cfg = RISK_COLORS[badge];
+            return (
+              <span key={badge} className="legend-item">
+                <span
+                  className={`risk-dot ${cfg.hollow ? "hollow" : ""}`}
+                  style={cfg.hollow ? undefined : { backgroundColor: cfg.dot }}
+                />
+                <span>{cfg.shortLabel}</span>
+              </span>
+            );
+          })}
+        </div>
+        {scanData && (
+          <div className="legend-row" style={{ color: "var(--text-muted)" }}>
+            <span>
+              {scanData.scannedCount} scanned · {scanData.edges.length} edges
+            </span>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import type { InspectApiResponse, RenderApiResponse, ScanApiResponse } from "@/lib/types";
 import { RiskBadge } from "./RiskBadge";
 
-type InspectorTab = "abi" | "render" | "docs";
+type InspectorTab = "abi" | "render" | "files";
 
 interface InspectorPanelProps {
   selectedPath: string;
@@ -15,9 +15,7 @@ interface InspectorPanelProps {
   onInspectPath: (pkgPath: string) => void;
 }
 
-function formatParams(
-  items: Array<{ name: string; type: string }>
-): string {
+function formatParams(items: Array<{ name: string; type: string }>): string {
   return items
     .map((p) => {
       const t = p.type.includes(".uverse.realm") ? "realm" : p.type;
@@ -40,7 +38,6 @@ export function InspectorPanel({
   const [customRenderLoading, setCustomRenderLoading] = useState(false);
   const [customRenderError, setCustomRenderError] = useState<string | null>(null);
 
-  // Reset subpath state when switching inspected package
   useEffect(() => {
     setSubPathInput("");
     setCustomRenderText(null);
@@ -78,35 +75,72 @@ export function InspectorPanel({
   const displayedRender =
     customRenderText !== null ? customRenderText : inspectData?.renderPreview ?? null;
 
+  const displayPath = analysis?.pkgPath || selectedPath || "No package selected";
+  const gnowebHref = selectedPath
+    ? `https://onyx.testnets.gno.land/${selectedPath.replace(/^gno\.land\//, "")}`
+    : null;
+
+  const hasGuard = Boolean(
+    analysis?.surface.usesIsUserCall || analysis?.surface.usesAssertOriginCall
+  );
+
   return (
-    <aside className="panel-card" id="inspect-panel" aria-label="Deep Realm Inspector">
-      <div className="panel-header">
-        <div className="panel-title-wrap">
-          <h2 className="panel-title">Deep Realm &amp; ABI Inspector</h2>
-          <p className="panel-subtitle">
-            Live <span className="mono">vm/qfuncs</span>, crossing surface,{" "}
-            <span className="mono">vm/qdoc</span> &amp; <span className="mono">vm/qrender</span>
-          </p>
+    <aside
+      className="workbench-pane inspector-pane"
+      id="inspect-panel"
+      aria-label="Deep Realm Inspector"
+    >
+      {/* Sticky Compact Header */}
+      <div className="inspector-header">
+        <div className="inspector-header-top">
+          <div className="inspector-path" title={displayPath}>
+            {displayPath}
+          </div>
+          {gnowebHref && (
+            <a
+              href={gnowebHref}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-ghost"
+            >
+              gnoweb ↗
+            </a>
+          )}
         </div>
-        {inspectData?.status && (
-          <span className="mini-pill">
-            #{inspectData.status.latestBlockHeight.toLocaleString()}
-          </span>
+
+        {analysis && !loading ? (
+          <div className="inspector-meta-line">
+            <RiskBadge badge={analysis.riskBadge} />
+            <span>·</span>
+            <span>Score {analysis.riskScore}/100</span>
+            <span>·</span>
+            <span>{analysis.kind}</span>
+            <span>·</span>
+            <span>{analysis.gnoSourceFiles.length} files</span>
+          </div>
+        ) : (
+          <div className="inspector-meta-line" style={{ color: "var(--text-muted)" }}>
+            {loading
+              ? `Inspecting ${selectedPath} on onyx-1...`
+              : "Select a node or enter a path to inspect"}
+          </div>
         )}
       </div>
 
-      <div className="inspector-body">
-        {!selectedPath ? (
+      {/* Scrollable Body */}
+      <div className="inspector-scroll">
+        {!selectedPath && (
           <div className="empty-state">
-            Click any node in the graph or enter a Gno path above to inspect its live ABI,
+            Click any node in the graph or enter a Gno path above to inspect its ABI,
             crossing surface, and <span className="mono">Render()</span> output.
           </div>
-        ) : null}
+        )}
 
         {loading && (
-          <div className="empty-state" style={{ padding: "18px 12px" }}>
-            Inspecting <span className="mono">{selectedPath}</span> on live{" "}
-            <span className="mono">onyx-1</span>...
+          <div className="empty-state">
+            Fetching <span className="mono">vm/qfuncs</span>,{" "}
+            <span className="mono">vm/qdoc</span> &amp;{" "}
+            <span className="mono">vm/qrender</span>...
           </div>
         )}
 
@@ -118,35 +152,14 @@ export function InspectorPanel({
 
         {analysis && !loading && (
           <>
-            {/* Identity & Risk Header */}
-            <div className="inspector-path-header">
-              <div className="inspector-path-title">{analysis.pkgPath}</div>
-              <div className="inspector-badges-row">
-                <RiskBadge badge={analysis.riskBadge} />
-                <span className="mini-pill">score {analysis.riskScore}/100</span>
-                <span className="mini-pill">{analysis.kind}</span>
-                <span className="mini-pill">{analysis.gnoSourceFiles.length} .gno files</span>
-                {inspectData?.cached && <span className="mini-pill">cached</span>}
-              </div>
-              {analysis.reasons.length > 0 && (
-                <ul className="reason-list">
-                  {analysis.reasons.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            {/* Security Surface Grid */}
+            {/* 2-Column Hairline Key-Value Specification Table */}
             <div>
-              <div className="section-micro-label" style={{ marginBottom: 6 }}>
-                Crossing &amp; Treasury Surface
-              </div>
-              <div className="surface-grid">
-                <div className="surface-cell">
-                  <span className="surface-cell-label">Crossing (cur realm)</span>
+              <div className="section-micro-label">Crossing &amp; Treasury Surface</div>
+              <div className="spec-table">
+                <div className="spec-cell">
+                  <span className="spec-key">Crossing</span>
                   <span
-                    className={`surface-cell-val ${
+                    className={`spec-val ${
                       analysis.surface.crossingFuncCount > 0 ? "val-warn" : "val-muted"
                     }`}
                   >
@@ -154,76 +167,89 @@ export function InspectorPanel({
                   </span>
                 </div>
 
-                <div className="surface-cell">
-                  <span className="surface-cell-label">chain/banker</span>
+                <div className="spec-cell">
+                  <span className="spec-key">chain/banker</span>
                   <span
-                    className={`surface-cell-val ${
-                      analysis.surface.usesBanker ? "val-danger" : "val-safe"
+                    className={`spec-val ${
+                      analysis.surface.usesBanker ? "val-danger" : "val-muted"
                     }`}
                   >
-                    {analysis.surface.usesBanker ? "DETECTED" : "No"}
+                    {analysis.surface.usesBanker ? "DETECTED" : "—"}
                   </span>
                 </div>
 
-                <div className="surface-cell">
-                  <span className="surface-cell-label">OriginSend</span>
+                <div className="spec-cell">
+                  <span className="spec-key">OriginSend</span>
                   <span
-                    className={`surface-cell-val ${
-                      analysis.surface.usesOriginSend ? "val-danger" : "val-safe"
+                    className={`spec-val ${
+                      analysis.surface.usesOriginSend ? "val-danger" : "val-muted"
                     }`}
                   >
-                    {analysis.surface.usesOriginSend ? "DETECTED" : "No"}
+                    {analysis.surface.usesOriginSend ? "DETECTED" : "—"}
                   </span>
                 </div>
 
-                <div className="surface-cell">
-                  <span className="surface-cell-label">IsUserCall Guard</span>
+                <div className="spec-cell">
+                  <span className="spec-key">IsUserCall Guard</span>
                   <span
-                    className={`surface-cell-val ${
-                      analysis.surface.usesIsUserCall || analysis.surface.usesAssertOriginCall
+                    className={`spec-val ${
+                      hasGuard
                         ? "val-safe"
                         : analysis.surface.crossingFuncCount > 0
                           ? "val-warn"
                           : "val-muted"
                     }`}
+                    title={
+                      analysis.surface.usesIsUserCall
+                        ? "IsUserCall detected"
+                        : analysis.surface.usesAssertOriginCall
+                          ? "AssertOriginCall detected"
+                          : "No caller guard detected"
+                    }
                   >
-                    {analysis.surface.usesIsUserCall
-                      ? "IsUserCall"
-                      : analysis.surface.usesAssertOriginCall
-                        ? "AssertOriginCall"
-                        : "None"}
+                    {hasGuard ? "Present" : "None"}
                   </span>
                 </div>
 
-                <div className="surface-cell">
-                  <span className="surface-cell-label">OriginCaller</span>
+                <div className="spec-cell">
+                  <span className="spec-key">OriginCaller</span>
                   <span
-                    className={`surface-cell-val ${
-                      analysis.surface.usesOriginCaller ? "val-info" : "val-muted"
+                    className={`spec-val ${
+                      analysis.surface.usesOriginCaller ? "val-neutral" : "val-muted"
                     }`}
                   >
-                    {analysis.surface.usesOriginCaller ? "Yes" : "No"}
+                    {analysis.surface.usesOriginCaller ? "DETECTED" : "—"}
                   </span>
                 </div>
 
-                <div className="surface-cell">
-                  <span className="surface-cell-label">gnoweb Render()</span>
+                <div className="spec-cell">
+                  <span className="spec-key">gnoweb Render()</span>
                   <span
-                    className={`surface-cell-val ${
-                      analysis.surface.hasRender ? "val-info" : "val-muted"
+                    className={`spec-val ${
+                      analysis.surface.hasRender ? "val-neutral" : "val-muted"
                     }`}
                   >
-                    {analysis.surface.hasRender ? "Exposed" : "None"}
+                    {analysis.surface.hasRender ? "Exposed" : "—"}
                   </span>
                 </div>
               </div>
+
+              {analysis.reasons.length > 0 && (
+                <ul className="reason-list" style={{ marginTop: 8 }}>
+                  {analysis.reasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              )}
             </div>
 
-            {/* Transitive Blast Radius */}
+            {/* Blast Radius / Direct Dependents */}
             <div>
-              <div className="section-micro-label" style={{ marginBottom: 6 }}>
-                Who Depends on This? (Blast Radius:{" "}
-                {blast ? `${blast.count} transitive / ${directDependents.length} direct` : "not in current scan"}
+              <div className="section-micro-label">
+                Dependents &amp; Blast Radius (
+                {blast
+                  ? `${blast.count} transitive · ${directDependents.length} direct`
+                  : "not in current scan"}
                 )
               </div>
               {blast && blast.affectedPackages.length > 0 ? (
@@ -234,7 +260,7 @@ export function InspectorPanel({
                       <button
                         key={depPath}
                         type="button"
-                        className="dep-chip blast"
+                        className="neutral-chip"
                         onClick={() => onInspectPath(depPath)}
                         title={`Depth ${depth} dependent — click to inspect`}
                       >
@@ -245,102 +271,105 @@ export function InspectorPanel({
                 </div>
               ) : (
                 <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                  No scanned dependents in the active <span className="mono">{scanData?.prefix}</span> scope.
+                  No scanned dependents under <span className="mono">{scanData?.prefix}</span>.
                 </div>
               )}
             </div>
 
-            {/* Direct Gno & Stdlib Imports */}
+            {/* Direct Imports */}
             <div>
-              <div className="section-micro-label" style={{ marginBottom: 6 }}>
+              <div className="section-micro-label">
                 Direct Imports ({analysis.imports.gnoImports.length} Gno ·{" "}
                 {analysis.imports.stdlibImports.length} stdlib)
               </div>
               {analysis.imports.gnoImports.length > 0 ? (
-                <div className="chip-list" style={{ marginBottom: 6 }}>
+                <div className="chip-list">
                   {analysis.imports.gnoImports.map((imp) => (
                     <button
                       key={imp}
                       type="button"
-                      className="dep-chip"
+                      className="neutral-chip"
                       onClick={() => onInspectPath(imp)}
-                      title={`Jump to inspect ${imp}`}
+                      title={`Inspect ${imp}`}
                     >
-                      → {imp}
+                      {imp.replace(/^gno\.land\//, "")}
                     </button>
                   ))}
                 </div>
               ) : (
-                <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6 }}>
-                  No Gno realm/package imports.
+                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  No Gno realm or package imports.
                 </div>
               )}
 
               {analysis.imports.stdlibImports.length > 0 && (
-                <div className="chip-list">
-                  {analysis.imports.stdlibImports.map((std) => (
-                    <span key={std} className="dep-chip stdlib">
-                      {std}
-                    </span>
-                  ))}
+                <div className="stdlib-line">
+                  stdlib: {analysis.imports.stdlibImports.join(", ")}
                 </div>
               )}
             </div>
 
-            {/* Sub-tabs: ABI / Render / Docs */}
+            {/* Inner Tabs: ABI / Render() / Files */}
             <div>
-              <div className="tab-group" style={{ marginBottom: 10 }}>
+              <div className="inner-tabs" role="tablist" aria-label="Inspector details">
                 <button
                   type="button"
-                  className={`tab-btn ${activeTab === "abi" ? "active" : ""}`}
+                  role="tab"
+                  aria-selected={activeTab === "abi"}
+                  className={`inner-tab ${activeTab === "abi" ? "active" : ""}`}
                   onClick={() => setActiveTab("abi")}
                 >
-                  Exported ABI ({analysis.funcs.length})
+                  ABI ({analysis.funcs.length})
                 </button>
                 <button
                   type="button"
-                  className={`tab-btn ${activeTab === "render" ? "active" : ""}`}
+                  role="tab"
+                  aria-selected={activeTab === "render"}
+                  className={`inner-tab ${activeTab === "render" ? "active" : ""}`}
                   onClick={() => setActiveTab("render")}
                 >
-                  gnoweb Render()
+                  Render()
                 </button>
                 <button
                   type="button"
-                  className={`tab-btn ${activeTab === "docs" ? "active" : ""}`}
-                  onClick={() => setActiveTab("docs")}
+                  role="tab"
+                  aria-selected={activeTab === "files"}
+                  className={`inner-tab ${activeTab === "files" ? "active" : ""}`}
+                  onClick={() => setActiveTab("files")}
                 >
-                  Files &amp; Docs ({analysis.files.length})
+                  Files ({analysis.files.length})
                 </button>
               </div>
 
               {activeTab === "abi" && (
-                <div className="abi-list">
+                <div>
                   {analysis.funcs.length === 0 ? (
                     <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      No exported <span className="mono">vm/qfuncs</span> signatures returned for this path.
+                      No exported <span className="mono">vm/qfuncs</span> signatures returned.
                     </div>
                   ) : (
                     analysis.funcs.map((fn, idx) => {
                       const paramsStr = formatParams(fn.params);
                       const resultsStr = formatParams(fn.results);
-                      const sig = `func ${fn.funcName}(${paramsStr})${
-                        resultsStr
-                          ? fn.results.length > 1
-                            ? ` (${resultsStr})`
-                            : ` ${resultsStr}`
-                          : ""
-                      }`;
+                      const retStr = resultsStr
+                        ? fn.results.length > 1
+                          ? ` (${resultsStr})`
+                          : ` ${resultsStr}`
+                        : "";
                       return (
-                        <div key={`${fn.funcName}-${idx}`} className="abi-item">
-                          <div className="abi-item-top">
-                            <span className="mono" style={{ fontWeight: 700, color: "#f8fafc", fontSize: 12 }}>
-                              {fn.funcName}
-                            </span>
-                            <span className={fn.isCrossing ? "tag-crossing" : "tag-readonly"}>
-                              {fn.isCrossing ? "CROSSING" : "READ"}
-                            </span>
+                        <div key={`${fn.funcName}-${idx}`} className="abi-row">
+                          <div className="abi-sig">
+                            <span style={{ fontWeight: 600 }}>{fn.funcName}</span>
+                            <span className="abi-params">({paramsStr})</span>
+                            {retStr && <span className="abi-ret">{retStr}</span>}
                           </div>
-                          <div className="abi-sig">{sig}</div>
+                          <span
+                            className={
+                              fn.isCrossing ? "abi-tag-crossing" : "abi-tag-read"
+                            }
+                          >
+                            {fn.isCrossing ? "CROSSING" : "READ"}
+                          </span>
                         </div>
                       );
                     })
@@ -354,7 +383,7 @@ export function InspectorPanel({
                     <input
                       type="text"
                       className="field-input"
-                      placeholder='Render subpath (e.g. "" or "foo/bar")'
+                      placeholder='Subpath (e.g. "" or "users")'
                       value={subPathInput}
                       onChange={(e) => setSubPathInput(e.target.value)}
                       aria-label="Render subpath"
@@ -364,7 +393,7 @@ export function InspectorPanel({
                       className="btn-secondary"
                       disabled={customRenderLoading}
                     >
-                      {customRenderLoading ? "Rendering..." : "Fetch Render"}
+                      {customRenderLoading ? "..." : "Go"}
                     </button>
                   </form>
 
@@ -375,40 +404,51 @@ export function InspectorPanel({
                   )}
 
                   {inspectData?.renderError && customRenderText === null && (
-                    <div style={{ fontSize: 12, color: "var(--amber)" }}>
+                    <div style={{ fontSize: 12, color: "var(--risk-stateful)" }}>
                       Render error: {inspectData.renderError}
                     </div>
                   )}
 
                   {displayedRender !== null ? (
-                    <pre className="render-preview-box">{displayedRender || "(empty Render output)"}</pre>
+                    <pre className="render-well">
+                      {displayedRender || "(empty Render output)"}
+                    </pre>
                   ) : (
                     <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      This {analysis.kind} does not expose a <span className="mono">Render(string) string</span> entrypoint.
+                      This {analysis.kind} does not expose a{" "}
+                      <span className="mono">Render(string) string</span> entrypoint.
                     </div>
                   )}
                 </div>
               )}
 
-              {activeTab === "docs" && (
+              {activeTab === "files" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   {doc?.packageLine && (
-                    <div className="code-box">{doc.packageLine}</div>
+                    <div className="code-well">
+                      <pre className="code-well-body wrap">{doc.packageLine}</pre>
+                    </div>
                   )}
                   {doc?.packageDoc ? (
-                    <div className="code-box">{doc.packageDoc}</div>
+                    <div className="code-well">
+                      <pre className="code-well-body wrap">{doc.packageDoc}</pre>
+                    </div>
                   ) : (
                     <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
                       No package-level doc comment in <span className="mono">vm/qdoc</span>.
                     </div>
                   )}
                   <div>
-                    <div className="section-micro-label" style={{ marginBottom: 6 }}>
+                    <div className="section-micro-label">
                       On-Chain Files ({analysis.files.length})
                     </div>
                     <div className="chip-list">
                       {analysis.files.map((f) => (
-                        <span key={f} className="mini-pill">
+                        <span
+                          key={f}
+                          className="neutral-chip"
+                          style={{ cursor: "default" }}
+                        >
                           {f}
                         </span>
                       ))}

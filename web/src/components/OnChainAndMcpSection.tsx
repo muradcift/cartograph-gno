@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { MarkdownRenderer } from "@/lib/markdown";
 import type { RenderApiResponse } from "@/lib/types";
 
 const MCP_TOOLS = [
@@ -57,9 +58,9 @@ export function OnChainAndMcpSection({ onInspectPath }: OnChainAndMcpSectionProp
   const configuredRealm =
     (process.env.NEXT_PUBLIC_CARTOGRAPH_REALM ?? "").trim() || DEFAULT_CARTOGRAPH_REALM;
   const [atlasRender, setAtlasRender] = useState<string | null>(null);
-  const [atlasBlock, setAtlasBlock] = useState<number | null>(null);
   const [atlasError, setAtlasError] = useState<string | null>(null);
   const [atlasLoading, setAtlasLoading] = useState(false);
+  const [atlasMode, setAtlasMode] = useState<"formatted" | "raw">("formatted");
   const [copiedKey, setCopiedKey] = useState<"mcp" | "cli" | null>(null);
 
   useEffect(() => {
@@ -76,7 +77,6 @@ export function OnChainAndMcpSection({ onInspectPath }: OnChainAndMcpSectionProp
       .then((data) => {
         if (!cancelled) {
           setAtlasRender(data.rendered);
-          setAtlasBlock(data.status.latestBlockHeight);
         }
       })
       .catch((err) => {
@@ -108,156 +108,150 @@ export function OnChainAndMcpSection({ onInspectPath }: OnChainAndMcpSectionProp
     : null;
 
   return (
-    <section className="bottom-grid" aria-label="On-Chain Atlas and MCP Integration">
-      {/* On-Chain Registry Atlas */}
-      <div className="panel-card" id="onchain-atlas">
-        <div className="panel-header">
-          <div className="panel-title-wrap">
-            <h2 className="panel-title">On-Chain Cartograph Atlas</h2>
-            <p className="panel-subtitle">
-              Deterministic registry state synced via <span className="mono">BatchRegister</span>{" "}
-              on <span className="mono">onyx-1</span>
-            </p>
+    <div className="lower-stack">
+      {/* Section 1: On-Chain Cartograph Atlas */}
+      <section
+        className="arch-section"
+        id="onchain-atlas"
+        aria-label="On-Chain Cartograph Atlas"
+      >
+        <div className="arch-section-header">
+          <div className="arch-section-title-group">
+            <h2 className="arch-section-title">On-Chain Cartograph Atlas</h2>
+            <p className="arch-section-sub">{configuredRealm}</p>
           </div>
-          {configuredRealm && atlasBlock !== null ? (
-            <span className="mini-pill">live #{atlasBlock.toLocaleString()}</span>
-          ) : (
-            <span className="mini-pill">realm-ready</span>
-          )}
+
+          <div className="arch-section-actions">
+            <div className="seg-tabs" role="tablist" aria-label="Atlas render format">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={atlasMode === "formatted"}
+                className={`seg-tab ${atlasMode === "formatted" ? "active" : ""}`}
+                onClick={() => setAtlasMode("formatted")}
+              >
+                Formatted
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={atlasMode === "raw"}
+                className={`seg-tab ${atlasMode === "raw" ? "active" : ""}`}
+                onClick={() => setAtlasMode("raw")}
+              >
+                Raw
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onInspectPath(configuredRealm)}
+            >
+              Inspect Realm
+            </button>
+
+            {gnowebUrl && (
+              <a
+                href={gnowebUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-secondary"
+              >
+                gnoweb ↗
+              </a>
+            )}
+          </div>
         </div>
 
-        <div className="section-body">
-          {configuredRealm ? (
-            <>
-              <div className="copy-row" style={{ flexWrap: "wrap" }}>
-                <span className="mono" style={{ fontSize: 12.5, color: "#67e8f9", overflowWrap: "anywhere" }}>
-                  {configuredRealm}
-                </span>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => onInspectPath(configuredRealm)}
-                  >
-                    Inspect Realm
-                  </button>
-                  {gnowebUrl && (
-                    <a
-                      href={gnowebUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn-secondary"
-                      style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}
-                    >
-                      Open on gnoweb ↗
-                    </a>
-                  )}
-                </div>
-              </div>
+        <div className="arch-section-body">
+          {atlasLoading && (
+            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+              Fetching live <span className="mono">vm/qrender</span> state from{" "}
+              <span className="mono">{configuredRealm}</span>...
+            </div>
+          )}
 
-              {atlasLoading && (
-                <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                  Fetching live <span className="mono">Render(&quot;&quot;)</span> from{" "}
-                  <span className="mono">{configuredRealm}</span>...
-                </div>
-              )}
+          {atlasError && (
+            <div className="alert-banner" style={{ marginBottom: 0 }}>
+              <span>Failed to render realm: {atlasError}</span>
+            </div>
+          )}
 
-              {atlasError && (
-                <div className="alert-banner" style={{ marginBottom: 0 }}>
-                  <span>Failed to render configured realm: {atlasError}</span>
+          {atlasRender !== null && !atlasLoading && (
+            atlasMode === "formatted" ? (
+              <MarkdownRenderer
+                source={atlasRender || "(empty Render output)"}
+                onInspectPath={onInspectPath}
+              />
+            ) : (
+              <div className="code-well">
+                <div className="code-well-header">
+                  <span>vm/qrender · raw markdown</span>
                 </div>
-              )}
-
-              {atlasRender !== null && (
-                <pre className="render-preview-box" style={{ maxHeight: 260 }}>
+                <pre className="code-well-body wrap" style={{ maxHeight: 420 }}>
                   {atlasRender || "(empty Render output)"}
                 </pre>
-              )}
-            </>
-          ) : (
-            <>
-              <div
-                style={{
-                  background: "var(--bg-elevated)",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: 9,
-                  padding: 12,
-                  fontSize: 12.5,
-                  color: "var(--text-secondary)",
-                }}
-              >
-                <div style={{ color: "#f8fafc", fontWeight: 600, marginBottom: 4 }}>
-                  Awaiting <span className="mono">NEXT_PUBLIC_CARTOGRAPH_REALM</span> deployment path
-                </div>
-                Set <span className="mono">NEXT_PUBLIC_CARTOGRAPH_REALM=gno.land/r/&lt;addr&gt;/cartograph</span>{" "}
-                once deployed to <span className="mono">onyx-1</span> to stream its live{" "}
-                <span className="mono">Render(&quot;&quot;)</span> atlas and direct{" "}
-                <span className="mono">onyx.testnets.gno.land/r/...</span> link here.
               </div>
-
-              <div>
-                <div className="section-micro-label" style={{ marginBottom: 6 }}>
-                  Canonical On-Chain BatchRegister Payload Format
-                </div>
-                <pre className="code-box">{`# pkgPath|kind|riskBadge|riskScore|exports|crossing|render|banker|originSend|blast|imports
-gno.land/r/sys/users|realm|STATEFUL|39|21|6|1|0|0|1|gno.land/p/nt/avl,gno.land/p/nt/seqid`}</pre>
-              </div>
-            </>
+            )
           )}
         </div>
-      </div>
+      </section>
 
-      {/* MCP Server (6 tools) & CLI */}
-      <div className="panel-card" id="mcp-cli">
-        <div className="panel-header">
-          <div className="panel-title-wrap">
-            <h2 className="panel-title">MCP Server (6 Tools) &amp; CLI</h2>
-            <p className="panel-subtitle">
-              Zero-dependency <span className="mono">@cartograph/core</span> intelligence for AI agents &amp; CI
-            </p>
+      {/* Section 2: Developer & AI Agent Integration */}
+      <section
+        className="arch-section"
+        id="mcp-cli"
+        aria-label="Developer and AI Agent Integration"
+      >
+        <div className="arch-section-header">
+          <div className="arch-section-title-group">
+            <h2 className="arch-section-title">Developer &amp; AI Agent Integration</h2>
+            <p className="arch-section-sub">MCP Server · 6 Tools &amp; CLI</p>
           </div>
-          <span className="mini-pill">stdio MCP</span>
         </div>
 
-        <div className="section-body">
-          <div className="tool-grid">
+        <div className="arch-section-body">
+          <div className="mcp-grid">
             {MCP_TOOLS.map((t) => (
-              <div key={t.name} className="tool-card">
-                <div className="tool-name">{t.name}</div>
-                <div className="tool-desc">{t.desc}</div>
+              <div key={t.name} className="mcp-cell">
+                <div className="mcp-tool-name">{t.name}</div>
+                <div className="mcp-tool-desc">{t.desc}</div>
               </div>
             ))}
           </div>
 
-          <div>
-            <div className="copy-row" style={{ marginBottom: 6 }}>
-              <span className="section-micro-label">MCP Client Config</span>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => copySnippet("mcp", MCP_CONFIG_JSON)}
-              >
-                {copiedKey === "mcp" ? "Copied!" : "Copy Config"}
-              </button>
+          <div className="code-wells-grid">
+            <div className="code-well">
+              <div className="code-well-header">
+                <span>MCP Config (JSON)</span>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => void copySnippet("mcp", MCP_CONFIG_JSON)}
+                >
+                  {copiedKey === "mcp" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre className="code-well-body">{MCP_CONFIG_JSON}</pre>
             </div>
-            <pre className="code-box">{MCP_CONFIG_JSON}</pre>
-          </div>
 
-          <div>
-            <div className="copy-row" style={{ marginBottom: 6 }}>
-              <span className="section-micro-label">CLI Quick Commands</span>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => copySnippet("cli", CLI_COMMANDS)}
-              >
-                {copiedKey === "cli" ? "Copied!" : "Copy CLI"}
-              </button>
+            <div className="code-well">
+              <div className="code-well-header">
+                <span>CLI Quickstart</span>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => void copySnippet("cli", CLI_COMMANDS)}
+                >
+                  {copiedKey === "cli" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre className="code-well-body">{CLI_COMMANDS}</pre>
             </div>
-            <pre className="code-box">{CLI_COMMANDS}</pre>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }

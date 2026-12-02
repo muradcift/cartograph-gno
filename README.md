@@ -1,6 +1,13 @@
 # Cartograph
 
+![Cartograph Cover](demo/preview-cover.png)
+
 **On-chain dependency atlas, crossing & banker surface risk profiler, CLI, 6-tool MCP server, and live `onyx-1` Web Explorer for `gno.land`.**
+
+- **Live Web Explorer:** https://cartograph-gno.vercel.app/
+- **Live `onyx-1` Realm:** https://onyx.testnets.gno.land/r/g1svdvf043npqdw4ecqap2qvyqx7dfet7uzlywpk/cartograph
+- **Live `onyx-1` Package:** https://onyx.testnets.gno.land/p/g1svdvf043npqdw4ecqap2qvyqx7dfet7uzlywpk/cartograph/
+- **65s Silent Demo Video:** [cartograph-demo.mp4](https://github.com/muradcift/cartograph-gno/raw/main/demo/cartograph-demo.mp4) (`demo/cartograph-demo.mp4`)
 
 Cartograph maps the real-time import DAG of deployed realms and packages on `gno.land`, detects dependency cycles, ranks high-impact ecosystem hubs, computes transitive blast radius, and exposes an on-chain Gno registry (`p/cartograph` + `r/cartograph`) alongside off-chain TypeScript tooling (`@cartograph/core`, `@cartograph/cli`, `@cartograph/mcp`, and the Next.js Web Explorer).
 

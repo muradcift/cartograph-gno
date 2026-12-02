@@ -5,53 +5,57 @@ export type DisplayRiskBadge = CoreRiskBadge | "EXTERNAL";
 
 export const RISK_COLORS: Record<
   DisplayRiskBadge,
-  { stroke: string; fill: string; text: string; dot: string }
+  { dot: string; label: string; shortLabel: string; text: string; hollow?: boolean }
 > = {
   TREASURY_CRITICAL: {
-    stroke: "#f43f5e",
-    fill: "#271019",
-    text: "#fda4af",
-    dot: "#f43f5e",
+    dot: "#EF4444",
+    label: "TREASURY_CRITICAL",
+    shortLabel: "CRITICAL",
+    text: "#FCA5A5",
   },
   STATEFUL: {
-    stroke: "#f59e0b",
-    fill: "#241a0b",
-    text: "#fcd34d",
-    dot: "#f59e0b",
+    dot: "#F59E0B",
+    label: "STATEFUL",
+    shortLabel: "STATEFUL",
+    text: "#FCD34D",
   },
   READ_ONLY: {
-    stroke: "#06b6d4",
-    fill: "#0a212d",
-    text: "#67e8f9",
-    dot: "#06b6d4",
+    dot: "#38BDF8",
+    label: "READ_ONLY",
+    shortLabel: "READ_ONLY",
+    text: "#7DD3FC",
   },
   PURE: {
-    stroke: "#10b981",
-    fill: "#0a231c",
-    text: "#6ee7b7",
-    dot: "#10b981",
+    dot: "#10B981",
+    label: "PURE",
+    shortLabel: "PURE",
+    text: "#6EE7B7",
   },
   EXTERNAL: {
-    stroke: "#64748b",
-    fill: "#131b2b",
-    text: "#cbd5e1",
-    dot: "#64748b",
+    dot: "#71717A",
+    label: "EXTERNAL",
+    shortLabel: "EXTERNAL",
+    text: "#71717A",
+    hollow: true,
   },
 };
 
-export function RiskBadge({ badge }: { badge: DisplayRiskBadge }) {
+export function RiskBadge({
+  badge,
+  short = false,
+}: {
+  badge: DisplayRiskBadge;
+  short?: boolean;
+}) {
+  const cfg = RISK_COLORS[badge];
   return (
-    <span className={`risk-badge ${badge}`}>
+    <span className={`risk-indicator ${badge}`}>
       <span
-        style={{
-          width: 6,
-          height: 6,
-          borderRadius: "50%",
-          backgroundColor: RISK_COLORS[badge].dot,
-          display: "inline-block",
-        }}
+        className={`risk-dot ${cfg.hollow ? "hollow" : ""}`}
+        style={cfg.hollow ? undefined : { backgroundColor: cfg.dot }}
+        aria-hidden="true"
       />
-      {badge}
+      <span>{short ? cfg.shortLabel : cfg.label}</span>
     </span>
   );
 }
